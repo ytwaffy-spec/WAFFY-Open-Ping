@@ -89,15 +89,15 @@ class DevicePerformanceManager(private val context: Context) {
 
     private fun readGameModeLabel(targetPackage: String?): String {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return "Android 12+ required"
-        if (targetPackage.isNullOrBlank()) return "No game selected"
         return try {
             val gm = context.getSystemService(GameManager::class.java) ?: return "Unavailable"
-            when (gm.getGameMode(targetPackage)) {
+            val mode = when (gm.getGameMode()) {
                 GameManager.GAME_MODE_PERFORMANCE -> "Performance"
                 GameManager.GAME_MODE_BATTERY -> "Battery"
                 GameManager.GAME_MODE_STANDARD -> "Standard"
-                else -> "Unsupported"
+                else -> "Standard / OS-managed"
             }
+            if (targetPackage.isNullOrBlank()) mode else "$mode (per-game mode is OS-managed)"
         } catch (_: SecurityException) {
             "Managed by OS"
         } catch (_: Exception) {
