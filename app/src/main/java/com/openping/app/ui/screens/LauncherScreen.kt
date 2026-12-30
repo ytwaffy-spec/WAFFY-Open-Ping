@@ -67,7 +67,7 @@ fun LauncherScreen(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Column {
+            Column(modifier = Modifier.weight(1f)) {
                 Text("Game Launcher", color = TextPrimary, fontSize = 22.sp, fontWeight = FontWeight.Bold)
                 Text("Standard Android launch intents · zero hooking", color = TextMuted, fontSize = 12.sp)
             }

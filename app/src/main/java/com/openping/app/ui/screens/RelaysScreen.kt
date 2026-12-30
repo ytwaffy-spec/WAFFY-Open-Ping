@@ -71,7 +71,7 @@ fun RelaysScreen(vm: MainViewModel) {
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Column {
+            Column(modifier = Modifier.weight(1f)) {
                 Text("Regional Relays", color = TextPrimary, fontSize = 22.sp, fontWeight = FontWeight.Bold)
                 Text("Measured live via UDP echo probes", color = TextMuted, fontSize = 12.sp)
             }
@@ -83,6 +83,15 @@ fun RelaysScreen(vm: MainViewModel) {
                     Icon(Icons.Default.Add, contentDescription = "Add relay", tint = NeonGreen)
                 }
             }
+        }
+
+        Button(
+            onClick = { showAddDialog = true },
+            colors = ButtonDefaults.buttonColors(containerColor = NeonGreen, contentColor = Color(0xFF04140C)),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Icon(Icons.Default.Add, contentDescription = null)
+            Text(" ADD RELAY SERVER", fontWeight = FontWeight.Bold)
         }
 
         // Routing toggles
