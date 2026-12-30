@@ -170,7 +170,7 @@ fun RelaysScreen(vm: MainViewModel) {
     if (showAddDialog) {
         var name by remember { mutableStateOf("") }
         var host by remember { mutableStateOf("") }
-        var port by remember { mutableStateOf("19201") }
+        var port by remember { mutableStateOf("25565") }
         var region by remember { mutableStateOf("Custom") }
 
         AlertDialog(

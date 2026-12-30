@@ -25,8 +25,8 @@ class RelayRepository(context: Context) {
         RelayNode(
             id = "spinex-primary",
             name = "Spinex Node Relay",
-            host = "s2.spinex.cloud",
-            port = 19201,
+            host = "rice.spinex.cloud",
+            port = 25565,
             region = "Custom Host",
             isUserAdded = true
         )

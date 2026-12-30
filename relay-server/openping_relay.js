@@ -3,7 +3,7 @@
 
 /**
  * OpenPing UDP Relay Server (Node.js, zero external dependencies)
- * Default port: 19201 (compatible with s2.spinex.cloud:19201)
+ * Default port: 25565 (compatible with rice.spinex.cloud:25565)
  *
  * Supports:
  *   - PROBE_REQ / PROBE_RES (monotonic timestamp echo for real RTT/jitter/loss)
@@ -150,7 +150,7 @@ function verifyPacket(buf, psk) {
 
 function createRelayServer(options = {}) {
   const host = options.host ?? process.env.OPENPING_HOST ?? '0.0.0.0';
-  const port = Number(options.port ?? process.env.OPENPING_PORT ?? 19201);
+  const port = Number(options.port ?? process.env.OPENPING_PORT ?? 25565);
   const psk = options.psk ?? process.env.OPENPING_PSK ?? null;
   const pskBuf = psk ? Buffer.from(psk, 'utf8') : null;
   const lossRate = Number(options.loss ?? 0);
