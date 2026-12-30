@@ -76,6 +76,7 @@ fun DashboardScreen(
     val isProbing by vm.isProbing.collectAsState()
     val games by vm.games.collectAsState()
     val selectedPkg by vm.selectedGamePkg.collectAsState()
+    val directRegion by vm.directRegion.collectAsState()
 
     val activeRelay = relays.firstOrNull { it.id == activeRelayId } ?: relays.firstOrNull()
     val selectedGame = games.firstOrNull { it.packageName == selectedPkg }
@@ -315,11 +316,37 @@ fun DashboardScreen(
                 )
             }
             Text(
-                text = "Direct (1.1.1.1): ${dMs?.let { "%.0f ms".format(it) } ?: "—"}   ·   " +
+                text = "Direct (${directRegion.label}): ${dMs?.let { "%.0f ms".format(it) } ?: "—"}   ·   " +
                     "Relay (${activeRelay?.host ?: "none"}): ${rMs?.let { "%.0f ms".format(it) } ?: "Offline"}",
                 color = TextPrimary,
                 fontSize = 12.sp
             )
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                MainViewModel.DirectRegion.entries.forEach { region ->
+                    val selected = region == directRegion
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(if (selected) NeonGreen.copy(alpha = 0.18f) else ObsidianBg)
+                            .border(1.dp, if (selected) NeonGreen else CardBorder, RoundedCornerShape(8.dp))
+                            .clickable { vm.setDirectRegion(region) }
+                            .padding(vertical = 6.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = when (region) {
+                                MainViewModel.DirectRegion.MUMBAI -> "Mumbai"
+                                MainViewModel.DirectRegion.SINGAPORE -> "Singapore"
+                                MainViewModel.DirectRegion.CLOUDFLARE -> "1.1.1.1"
+                            },
+                            color = if (selected) NeonGreen else TextMuted,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                }
+            }
             if (!vpn.connected && selectedGame?.autoVpnEnabled == false) {
                 Text(
                     text = "VPN icon is off because ${selectedGame.displayName} is set to Safe Direct Play (enable Auto-VPN in Games tab to route via VPN).",

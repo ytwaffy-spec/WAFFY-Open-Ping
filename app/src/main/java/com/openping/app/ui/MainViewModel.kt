@@ -84,6 +84,23 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val _isProbing = MutableStateFlow(false)
     val isProbing: StateFlow<Boolean> = _isProbing.asStateFlow()
 
+    enum class DirectRegion(val label: String, val host: String) {
+        MUMBAI("Mumbai (ap-south-1)", "dynamodb.ap-south-1.amazonaws.com"),
+        SINGAPORE("Singapore (ap-southeast-1)", "dynamodb.ap-southeast-1.amazonaws.com"),
+        CLOUDFLARE("Cloudflare (1.1.1.1)", "1.1.1.1")
+    }
+
+    private val _directRegion = MutableStateFlow(DirectRegion.MUMBAI)
+    val directRegion: StateFlow<DirectRegion> = _directRegion.asStateFlow()
+
+    fun setDirectRegion(region: DirectRegion) {
+        _directRegion.value = region
+        viewModelScope.launch {
+            _directMetrics.value = probeClient.measureDirectBaseline(targetHost = region.host)
+            syncOverlaySnapshot()
+        }
+    }
+
     private var monitorJob: Job? = null
 
     init {
@@ -173,7 +190,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             _isProbing.value = true
             try {
-                _directMetrics.value = probeClient.measureDirectBaseline()
+                _directMetrics.value = probeClient.measureDirectBaseline(targetHost = _directRegion.value.host)
                 relayRepo.relays.value.forEach { probeSingleRelay(it) }
                 val selection = selector.select(
                     relays = relayRepo.relays.value,
@@ -223,7 +240,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 )
                 return@launch
             }
-            val direct = probeClient.measureDirectBaseline()
+            val direct = probeClient.measureDirectBaseline(targetHost = _directRegion.value.host)
             _directMetrics.value = direct
 
             // 2. Select best available relay
@@ -406,7 +423,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                         }
                     }
                 } else {
-                    _directMetrics.value = probeClient.measureDirectBaseline(attempts = 2)
+                    _directMetrics.value = probeClient.measureDirectBaseline(
+                        targetHost = _directRegion.value.host,
+                        attempts = 2
+                    )
                 }
                 syncOverlaySnapshot()
                 delay(intervalMs)

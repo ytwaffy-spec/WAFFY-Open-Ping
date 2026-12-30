@@ -146,7 +146,7 @@ class RelayProbeClient(
      * to a standard reachable endpoint (non-root compatible, no raw ICMP needed).
      */
     suspend fun measureDirectBaseline(
-        targetHost: String = "1.1.1.1",
+        targetHost: String = DEFAULT_BASELINE_HOST,
         targetPort: Int = 443,
         attempts: Int = 3,
         timeoutMs: Int = 900
@@ -194,5 +194,9 @@ class RelayProbeClient(
             recentRttSeries = series,
             lastUpdatedMs = System.currentTimeMillis()
         )
+    }
+
+    companion object {
+        const val DEFAULT_BASELINE_HOST = "dynamodb.ap-south-1.amazonaws.com"
     }
 }
