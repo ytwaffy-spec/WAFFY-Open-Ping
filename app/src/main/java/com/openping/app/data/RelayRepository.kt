@@ -23,7 +23,15 @@ class RelayRepository(context: Context) {
 
     private fun defaultRelays(): List<RelayNode> = listOf(
         RelayNode(
-            id = "spinex-primary",
+            id = "aws-mumbai-primary",
+            name = "AWS Mumbai Relay",
+            host = "3.110.166.94",
+            port = 25565,
+            region = "Mumbai (ap-south-1)",
+            isUserAdded = true
+        ),
+        RelayNode(
+            id = "spinex-secondary",
             name = "Spinex Node Relay",
             host = "rice.spinex.cloud",
             port = 25565,
@@ -49,7 +57,16 @@ class RelayRepository(context: Context) {
                     )
                 )
             }
-            if (list.isEmpty()) defaultRelays() else list
+            if (list.isEmpty()) {
+                defaultRelays()
+            } else {
+                // Ensure the primary AWS Mumbai relay is present even after upgrading from an older APK.
+                if (list.none { it.host == "3.110.166.94" && it.port == 25565 }) {
+                    list.add(0, defaultRelays().first())
+                    persist(list)
+                }
+                list
+            }
         } catch (_: Exception) {
             defaultRelays()
         }
