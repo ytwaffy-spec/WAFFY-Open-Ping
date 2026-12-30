@@ -7,10 +7,14 @@ const {
   MSG_PROBE_REQ,
   MSG_PROBE_RES,
   MSG_DATA,
+  MSG_DATA_FWD,
   MSG_HEALTH_REQ,
   MSG_HEALTH_RES,
   FLAG_REDUNDANT,
   HEADER_SIZE,
+  isBlockedIpv4,
+  encodeForwardPayload,
+  decodeForwardPayload,
   SequenceWindow,
   encodeHeader,
   decodeHeader,
@@ -121,6 +125,74 @@ test('HMAC-SHA256 PSK rejects unsigned or tampered packets', async () => {
     const verified = verifyPacket(reply, Buffer.from(psk, 'utf8'));
     assert.equal(verified.ok, true);
     assert.equal(decodeHeader(verified.payload).msgType, MSG_PROBE_RES);
+  } finally {
+    client.close();
+    await relay.stop();
+  }
+});
+
+test('SSRF filter blocks private, loopback, and AWS IMDS metadata IPs', () => {
+  assert.equal(isBlockedIpv4([169, 254, 169, 254]), true);
+  assert.equal(isBlockedIpv4([127, 0, 0, 1]), true);
+  assert.equal(isBlockedIpv4([10, 0, 0, 5]), true);
+  assert.equal(isBlockedIpv4([172, 16, 0, 1]), true);
+  assert.equal(isBlockedIpv4([192, 168, 1, 1]), true);
+  assert.equal(isBlockedIpv4([3, 110, 166, 94]), false);
+});
+
+test('MSG_DATA_FWD forwards UDP to target server, deduplicates, and returns reply', async () => {
+  // Spin up a mock game UDP server on loopback.
+  const gameServer = dgram.createSocket('udp4');
+  gameServer.on('message', (msg, rinfo) => {
+    gameServer.send(Buffer.concat([Buffer.from('ok:'), msg]), rinfo.port, rinfo.address);
+  });
+  await new Promise((r) => gameServer.bind(0, '127.0.0.1', r));
+  const gamePort = gameServer.address().port;
+
+  const relay = createRelayServer({ host: '127.0.0.1', port: 0, allowLoopbackFwd: true });
+  const addr = await relay.start();
+  const client = dgram.createSocket('udp4');
+  const replies = [];
+  client.on('message', (m) => replies.push(m));
+  try {
+    const fwdBody = encodeForwardPayload('127.0.0.1', gamePort, Buffer.from('move-1'));
+    const pkt = Buffer.concat([
+      encodeHeader(MSG_DATA_FWD, 77, 1, process.hrtime.bigint(), FLAG_REDUNDANT),
+      fwdBody,
+    ]);
+    client.send(pkt, addr.port, '127.0.0.1');
+    client.send(pkt, addr.port, '127.0.0.1'); // duplicate under redundancy
+    await new Promise((r) => setTimeout(r, 100));
+
+    assert.equal(replies.length, 1);
+    const decoded = decodeHeader(replies[0]);
+    assert.equal(decoded.msgType, MSG_DATA_FWD);
+    const inner = decodeForwardPayload(replies[0].subarray(HEADER_SIZE));
+    assert.equal(inner.dstIp, '127.0.0.1');
+    assert.equal(inner.dstPort, gamePort);
+    assert.equal(inner.payload.toString('utf8'), 'ok:move-1');
+    assert.equal(relay.stats().duplicatePackets, 1);
+  } finally {
+    client.close();
+    gameServer.close();
+    await relay.stop();
+  }
+});
+
+test('MSG_DATA_FWD blocks AWS metadata IP (169.254.169.254)', async () => {
+  const relay = createRelayServer({ host: '127.0.0.1', port: 0 });
+  const addr = await relay.start();
+  const client = dgram.createSocket('udp4');
+  try {
+    const fwdBody = encodeForwardPayload('169.254.169.254', 80, Buffer.from('probe'));
+    const pkt = Buffer.concat([
+      encodeHeader(MSG_DATA_FWD, 88, 1, process.hrtime.bigint(), 0),
+      fwdBody,
+    ]);
+    client.send(pkt, addr.port, '127.0.0.1');
+    await new Promise((r) => setTimeout(r, 60));
+    assert.equal(relay.stats().blockedSsrfPackets, 1);
+    assert.equal(relay.stats().forwardedPackets, 0);
   } finally {
     client.close();
     await relay.stop();

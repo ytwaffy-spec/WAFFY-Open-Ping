@@ -25,9 +25,44 @@ const MSG_PROBE_RES = 0x02;
 const MSG_DATA = 0x03;
 const MSG_HEALTH_REQ = 0x04;
 const MSG_HEALTH_RES = 0x05;
+const MSG_DATA_FWD = 0x06; // [4B dstIPv4][2B dstPort][raw UDP payload]
 
 const HEADER_SIZE = 16;
 const AUTH_TAG_SIZE = 16;
+const FWD_ADDR_SIZE = 6;
+
+function isBlockedIpv4(octets) {
+  const [a, b] = octets;
+  if (a === 0 || a === 10 || a === 127) return true; // unspecified, RFC1918, loopback
+  if (a === 169 && b === 254) return true; // link-local & AWS IMDS (169.254.169.254)
+  if (a === 172 && b >= 16 && b <= 31) return true; // RFC1918
+  if (a === 192 && b === 168) return true; // RFC1918
+  if (a >= 224) return true; // multicast / reserved
+  return false;
+}
+
+function encodeForwardPayload(dstIpStr, dstPort, udpPayload) {
+  const parts = dstIpStr.split('.').map(Number);
+  if (parts.length !== 4 || parts.some((n) => !Number.isInteger(n) || n < 0 || n > 255)) {
+    throw new Error(`Invalid IPv4 address: ${dstIpStr}`);
+  }
+  const addrBuf = Buffer.allocUnsafe(FWD_ADDR_SIZE);
+  addrBuf[0] = parts[0];
+  addrBuf[1] = parts[1];
+  addrBuf[2] = parts[2];
+  addrBuf[3] = parts[3];
+  addrBuf.writeUInt16BE(dstPort & 0xffff, 4);
+  return Buffer.concat([addrBuf, udpPayload]);
+}
+
+function decodeForwardPayload(buf) {
+  if (buf.length < FWD_ADDR_SIZE) return null;
+  const octets = [buf[0], buf[1], buf[2], buf[3]];
+  const dstIp = octets.join('.');
+  const dstPort = buf.readUInt16BE(4);
+  if (dstPort <= 0 || dstPort > 65535) return null;
+  return { octets, dstIp, dstPort, payload: buf.subarray(FWD_ADDR_SIZE) };
+}
 
 class SequenceWindow {
   constructor() {
@@ -157,6 +192,9 @@ function createRelayServer(options = {}) {
   const delayMs = Number(options.delayMs ?? 0);
   const jitterMs = Number(options.jitterMs ?? 0);
   const dupRate = Number(options.dupRate ?? 0);
+  const allowLoopbackFwd = Boolean(options.allowLoopbackFwd ?? false);
+  const maxFlowsPerSession = Number(options.maxFlowsPerSession ?? 32);
+  const maxFwdPpsPerSession = Number(options.maxFwdPpsPerSession ?? 250);
   const sessionTtlMs = 60_000;
 
   const socket = dgram.createSocket('udp4');
@@ -165,12 +203,26 @@ function createRelayServer(options = {}) {
   let droppedPackets = 0;
   let duplicatePackets = 0;
   let forwardedPackets = 0;
+  let blockedSsrfPackets = 0;
+  let rateLimitedPackets = 0;
   let probeCount = 0;
+
+  function closeSessionFlows(entry) {
+    for (const flow of entry.flows.values()) {
+      try {
+        flow.sock.close();
+      } catch (_) {}
+    }
+    entry.flows.clear();
+  }
 
   function pruneSessions() {
     const cutoff = Date.now() - sessionTtlMs;
     for (const [id, entry] of sessions.entries()) {
-      if (entry.lastSeen < cutoff) sessions.delete(id);
+      if (entry.lastSeen < cutoff) {
+        closeSessionFlows(entry);
+        sessions.delete(id);
+      }
     }
   }
 
@@ -180,6 +232,9 @@ function createRelayServer(options = {}) {
       entry = {
         id: sessionId,
         window: new SequenceWindow(),
+        flows: new Map(),
+        rateWindowStart: Date.now(),
+        rateCount: 0,
         lastSeen: Date.now(),
         address: rinfo.address,
         port: rinfo.port,
@@ -191,6 +246,16 @@ function createRelayServer(options = {}) {
       entry.port = rinfo.port;
     }
     return entry;
+  }
+
+  function allowRate(session) {
+    const now = Date.now();
+    if (now - session.rateWindowStart >= 1000) {
+      session.rateWindowStart = now;
+      session.rateCount = 0;
+    }
+    session.rateCount += 1;
+    return session.rateCount <= maxFwdPpsPerSession;
   }
 
   function sendWithImpairment(msg, rinfo) {
@@ -278,6 +343,60 @@ function createRelayServer(options = {}) {
       forwardedPackets += 1;
       // Echo back to sender in loopback/test mode with deduplicated confirmation.
       sendWithImpairment(signPacket(packet, pskBuf), rinfo);
+      return;
+    }
+
+    if (header.msgType === MSG_DATA_FWD) {
+      const result = session.window.record(header.seqNum);
+      if (result.status === 'DUPLICATE') {
+        duplicatePackets += 1;
+        return;
+      }
+      if (!allowRate(session)) {
+        rateLimitedPackets += 1;
+        return;
+      }
+      const fwd = decodeForwardPayload(packet.subarray(HEADER_SIZE));
+      if (!fwd) {
+        droppedPackets += 1;
+        return;
+      }
+      const blocked = isBlockedIpv4(fwd.octets) && !(allowLoopbackFwd && fwd.octets[0] === 127);
+      if (blocked) {
+        blockedSsrfPackets += 1;
+        return;
+      }
+
+      const flowKey = `${fwd.dstIp}:${fwd.dstPort}`;
+      let flow = session.flows.get(flowKey);
+      if (!flow) {
+        if (session.flows.size >= maxFlowsPerSession) {
+          droppedPackets += 1;
+          return;
+        }
+        const outSock = dgram.createSocket('udp4');
+        outSock.on('message', (replyPayload) => {
+          const replyBody = encodeForwardPayload(fwd.dstIp, fwd.dstPort, replyPayload);
+          const replyHeader = encodeHeader(
+            MSG_DATA_FWD,
+            session.id,
+            header.seqNum,
+            process.hrtime.bigint(),
+            0
+          );
+          sendWithImpairment(
+            signPacket(Buffer.concat([replyHeader, replyBody]), pskBuf),
+            { address: session.address, port: session.port }
+          );
+        });
+        outSock.on('error', () => {});
+        flow = { sock: outSock, lastUsed: Date.now() };
+        session.flows.set(flowKey, flow);
+      } else {
+        flow.lastUsed = Date.now();
+      }
+      forwardedPackets += 1;
+      flow.sock.send(fwd.payload, fwd.dstPort, fwd.dstIp);
     }
   });
 
@@ -292,6 +411,10 @@ function createRelayServer(options = {}) {
   }
 
   function stop() {
+    for (const entry of sessions.values()) {
+      closeSessionFlows(entry);
+    }
+    sessions.clear();
     return new Promise((resolve) => socket.close(() => resolve()));
   }
 
@@ -301,6 +424,8 @@ function createRelayServer(options = {}) {
       droppedPackets,
       duplicatePackets,
       forwardedPackets,
+      blockedSsrfPackets,
+      rateLimitedPackets,
       probeCount,
       uptimeSec: Math.floor((Date.now() - startTimeMs) / 1000),
     };
@@ -348,8 +473,12 @@ module.exports = {
   MSG_DATA,
   MSG_HEALTH_REQ,
   MSG_HEALTH_RES,
+  MSG_DATA_FWD,
   HEADER_SIZE,
   AUTH_TAG_SIZE,
+  isBlockedIpv4,
+  encodeForwardPayload,
+  decodeForwardPayload,
   SequenceWindow,
   encodeHeader,
   decodeHeader,
