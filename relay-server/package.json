@@ -1,0 +1,13 @@
+{
+  "name": "openping-relay",
+  "version": "2.0.0",
+  "description": "Zero-dependency Node.js UDP relay and echo probe server for OpenPing",
+  "main": "openping_relay.js",
+  "scripts": {
+    "start": "node openping_relay.js",
+    "test": "node --test test_relay.js"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  }
+}

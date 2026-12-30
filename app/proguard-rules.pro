@@ -1,0 +1,3 @@
+-keep class com.openping.app.core.protocol.** { *; }
+-keep class com.openping.app.core.network.** { *; }
+-dontwarn javax.annotation.**

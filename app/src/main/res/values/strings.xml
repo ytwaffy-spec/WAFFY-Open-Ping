@@ -1,0 +1,5 @@
+<resources>
+    <string name="app_name">OpenPing</string>
+    <string name="app_tagline">LESS LAG. MORE PLAY.</string>
+    <string name="vpn_notification_channel">OpenPing Gaming Tunnel</string>
+</resources>
