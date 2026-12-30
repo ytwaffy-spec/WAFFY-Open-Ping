@@ -38,7 +38,18 @@ class SecureConfigStore(context: Context) {
 
     fun hasRelayPsk(): Boolean = !prefs.getString(KEY_RELAY_PSK, null).isNullOrBlank()
 
+    fun getWireGuardConfig(): String? = prefs.getString(KEY_WG_CONFIG, null)
+
+    fun setWireGuardConfig(config: String?) {
+        prefs.edit().apply {
+            if (config.isNullOrBlank()) remove(KEY_WG_CONFIG) else putString(KEY_WG_CONFIG, config.trim())
+        }.apply()
+    }
+
+    fun hasWireGuardConfig(): Boolean = !prefs.getString(KEY_WG_CONFIG, null).isNullOrBlank()
+
     companion object {
         private const val KEY_RELAY_PSK = "relay_psk"
+        private const val KEY_WG_CONFIG = "wireguard_config"
     }
 }
