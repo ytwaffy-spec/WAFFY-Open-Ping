@@ -42,6 +42,8 @@ import com.openping.app.ui.theme.TextPrimary
 fun SettingsLimitationsScreen(vm: MainViewModel) {
     val device by vm.deviceStatus.collectAsState()
     val dndOnBoost by vm.enableDndOnBoost.collectAsState()
+    val overlayEnabled by vm.overlayEnabled.collectAsState()
+    val overlayRunning by vm.overlayRunning.collectAsState()
     var diagnosticsPreview by remember { mutableStateOf<String?>(null) }
 
     Column(
@@ -81,6 +83,33 @@ fun SettingsLimitationsScreen(vm: MainViewModel) {
                 Switch(
                     checked = dndOnBoost,
                     onCheckedChange = { vm.setDndOnBoost(it) },
+                    colors = SwitchDefaults.colors(checkedThumbColor = Color(0xFF04140C), checkedTrackColor = NeonGreen)
+                )
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("Floating Ping Comparison Overlay", color = TextPrimary, fontSize = 13.sp)
+                    Text(
+                        text = if (overlayRunning) "Running · double-tap pill to close"
+                        else "Shows Direct vs Relay Δ ms (optional, use cautiously in ranked games)",
+                        color = TextMuted,
+                        fontSize = 10.sp
+                    )
+                }
+                Switch(
+                    checked = overlayEnabled,
+                    onCheckedChange = { enable ->
+                        if (enable && !vm.hasOverlayPermission()) {
+                            vm.openOverlayPermissionSettings()
+                        } else {
+                            vm.setOverlayEnabled(enable)
+                        }
+                    },
                     colors = SwitchDefaults.colors(checkedThumbColor = Color(0xFF04140C), checkedTrackColor = NeonGreen)
                 )
             }

@@ -283,6 +283,52 @@ fun DashboardScreen(
             )
         }
 
+        // Direct vs Relay Comparison Card
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(14.dp))
+                .background(CardSurface)
+                .border(1.dp, CardBorder, RoundedCornerShape(14.dp))
+                .padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            val dMs = direct.avgRttMs
+            val rMs = activeRelay?.metrics?.avgRttMs
+            val diff = if (dMs != null && rMs != null) rMs - dMs else null
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text("DIRECT vs RELAY", color = TextMuted, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+                Text(
+                    text = when {
+                        diff == null -> "Probe to compare"
+                        diff < 0 -> "${"%.0f".format(-diff)} ms FASTER"
+                        diff > 0 -> "+${"%.0f".format(diff)} ms SLOWER"
+                        else -> "SAME PING"
+                    },
+                    color = when {
+                        diff == null -> TextMuted
+                        diff < 0 -> NeonGreen
+                        else -> WarningAmber
+                    },
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+            Text(
+                text = "Direct (1.1.1.1): ${dMs?.let { "%.0f ms".format(it) } ?: "—"}   ·   " +
+                    "Relay (${activeRelay?.host ?: "none"}): ${rMs?.let { "%.0f ms".format(it) } ?: "Offline"}",
+                color = TextPrimary,
+                fontSize = 12.sp
+            )
+            if (!vpn.connected && selectedGame?.autoVpnEnabled == false) {
+                Text(
+                    text = "VPN icon is off because ${selectedGame.displayName} is set to Safe Direct Play (enable Auto-VPN in Games tab to route via VPN).",
+                    color = TextMuted,
+                    fontSize = 11.sp
+                )
+            }
+        }
+
         // Live RTT Sparkline
         SectionHeader(title = "Latency Trend", trailing = "${displayMetrics.samplesCount} samples")
         RttSparkline(samples = displayMetrics.recentRttSeries)

@@ -24,6 +24,9 @@ import com.openping.app.platform.CacheAndServiceCleaner
 import com.openping.app.platform.DevicePerformanceManager
 import com.openping.app.platform.GameLauncherManager
 import com.openping.app.platform.OpenPingVpnService
+import com.openping.app.platform.PingOverlayService
+import android.net.Uri
+import android.provider.Settings
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -73,6 +76,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val _enableDndOnBoost = MutableStateFlow(false)
     val enableDndOnBoost: StateFlow<Boolean> = _enableDndOnBoost.asStateFlow()
 
+    private val _overlayEnabled = MutableStateFlow(false)
+    val overlayEnabled: StateFlow<Boolean> = _overlayEnabled.asStateFlow()
+
+    val overlayRunning: StateFlow<Boolean> = PingOverlayService.isRunning
+
     private val _isProbing = MutableStateFlow(false)
     val isProbing: StateFlow<Boolean> = _isProbing.asStateFlow()
 
@@ -96,6 +104,52 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun setDndOnBoost(enabled: Boolean) {
         _enableDndOnBoost.value = enabled
+    }
+
+    fun setOverlayEnabled(enabled: Boolean) {
+        _overlayEnabled.value = enabled
+        if (!enabled) {
+            stopOverlay()
+        } else if (Settings.canDrawOverlays(context)) {
+            startOverlay()
+        }
+    }
+
+    fun hasOverlayPermission(): Boolean = Settings.canDrawOverlays(context)
+
+    fun openOverlayPermissionSettings() {
+        val intent = Intent(
+            Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+            Uri.parse("package:${context.packageName}")
+        ).apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
+        context.startActivity(intent)
+    }
+
+    fun startOverlay() {
+        if (!Settings.canDrawOverlays(context)) return
+        syncOverlaySnapshot()
+        context.startService(
+            Intent(context, PingOverlayService::class.java).apply {
+                action = PingOverlayService.ACTION_START
+            }
+        )
+    }
+
+    fun stopOverlay() {
+        context.startService(
+            Intent(context, PingOverlayService::class.java).apply {
+                action = PingOverlayService.ACTION_STOP
+            }
+        )
+    }
+
+    private fun syncOverlaySnapshot() {
+        val active = relayRepo.relays.value.firstOrNull { it.id == _activeRelayId.value }
+        PingOverlayService.updateSnapshot(
+            directMs = _directMetrics.value.avgRttMs,
+            relayMs = active?.metrics?.avgRttMs,
+            modeLabel = if (vpnState.value.connected) "VPN" else "Direct"
+        )
     }
 
     fun selectRelay(relayId: String) {
@@ -128,6 +182,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 )
                 selection.primary?.let { _activeRelayId.value = it.id }
                 refreshDeviceStatus()
+                syncOverlaySnapshot()
             } finally {
                 _isProbing.value = false
             }
@@ -243,6 +298,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun stopVpnAndBoost() {
         stopMonitoring()
+        stopOverlay()
         val intent = Intent(context, OpenPingVpnService::class.java).apply {
             action = OpenPingVpnService.ACTION_STOP
         }
@@ -314,6 +370,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
 
         // 7. Continue monitoring network quality
+        if (_overlayEnabled.value) {
+            startOverlay()
+        }
+        syncOverlaySnapshot()
         startMonitoring(useVpn)
         _boostState.value = _boostState.value.copy(
             step = BoostStep.MONITORING_ACTIVE,
@@ -348,6 +408,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 } else {
                     _directMetrics.value = probeClient.measureDirectBaseline(attempts = 2)
                 }
+                syncOverlaySnapshot()
                 delay(intervalMs)
             }
         }
